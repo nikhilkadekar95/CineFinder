@@ -22,6 +22,46 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Download MovieLens dataset
+        run: |
+          curl -L --fail --retry 3 https://files.grouplens.org/datasets/movielens/ml-32m.zip -o /tmp/ml-32m.zip
+          python - <<'PY'
+          import zipfile, csv, json, re
+          archive = zipfile.ZipFile('/tmp/ml-32m.zip')
+          counts = [0] * 300000
+          sums = [0.0] * 300000
+          with archive.open('ml-32m/ratings.csv') as f:
+              reader = csv.reader((line.decode('utf-8') for line in f))
+              next(reader)
+              for row in reader:
+                  mid = int(row[1])
+                  counts[mid] += 1
+                  sums[mid] += float(row[2])
+          movies = []
+          with archive.open('ml-32m/movies.csv') as f:
+              reader = csv.reader((line.decode('utf-8') for line in f))
+              next(reader)
+              for row in reader:
+                  mid = int(row[0])
+                  title = row[1]
+                  match = re.search(r'\\((\\d{4})\\)\\s*$', title)
+                  year = int(match.group(1)) if match else None
+                  movies.append({
+                      'id': mid,
+                      'title': title,
+                      'year': year,
+                      'genre': ', '.join([] if row[2] == '(no genres listed)' else row[2].split('|')) or 'Unknown',
+                      'rating': round(sums[mid] / counts[mid], 1) if counts[mid] else None,
+                      'ratingCount': counts[mid],
+                      'overview': 'Plot summary is not included in the MovieLens dataset.',
+                      'platforms': [],
+                      'status': 'Released'
+                  })
+          movies.sort(key=lambda m: (-m['ratingCount'], m['title']))
+          with open('movielens.json', 'w', encoding='utf-8') as out:
+              json.dump(movies[:10000], out, ensure_ascii=False, separators=(',', ':'))
+          print(f"Generated {min(10000, len(movies))} movie records")
+          PY
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload website
